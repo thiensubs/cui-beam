@@ -18,12 +18,15 @@ endif()
 #     installed package) — never configure a second copy;
 #   - the CUI source tree CUI_BEAM_CUI_DIR points at;
 #   - an installed CUI, found with find_package(cui).
-# With no -D at all, a CUI checkout two directories up (this extension inside
-# a CUI checkout) or a vendored ../vendor/CUI is used.
+# With no -D at all, three layouts are found without help: a CUI checkout
+# vendored INSIDE this repo (vendor/CUI, the CI layout), a vendored CUI beside
+# the extension (../vendor/CUI, the dsaudio layout), or this extension inside
+# a CUI checkout (../..).
 set(CUI_BEAM_CUI_DIR "" CACHE PATH "Path to the CUI source tree this library links")
 if(NOT TARGET cui::cui)
     if(NOT CUI_BEAM_CUI_DIR)
         foreach(_cui_beam_candidate
+                "${CMAKE_CURRENT_SOURCE_DIR}/vendor/CUI"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/CUI"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../..")
             if(EXISTS "${_cui_beam_candidate}/CMakeLists.txt")
@@ -38,6 +41,8 @@ if(NOT TARGET cui::cui)
         set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
         add_subdirectory("${CUI_BEAM_CUI_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/cui")
     else()
+        message(STATUS
+            "cui-beam: no CUI source tree at vendor/CUI, ../vendor/CUI or ../..; trying an installed cui")
         find_package(cui CONFIG REQUIRED)
     endif()
 endif()
