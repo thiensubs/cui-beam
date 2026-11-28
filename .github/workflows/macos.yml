@@ -21,7 +21,9 @@ jobs:
       matrix:
         include:
           - { name: macos-arm64, os: macos-15 }
-          - { name: macos-x86_64, os: macos-13 }
+          # macos-13 sat queued for hours behind capacity; macos-15-intel is
+          # the Intel label dsaudio's release workflow already uses.
+          - { name: macos-x86_64, os: macos-15-intel }
 
     steps:
       - uses: actions/checkout@v7
