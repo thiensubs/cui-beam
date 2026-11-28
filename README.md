@@ -54,7 +54,10 @@ inside a paint callback. `cui_beam_chip` is the ready-made row.
 `cui_beam_style` controls stroke width, corner radius, comet length and glow.
 The comet length is a target **in points** (default 320), clamped to 18–50 %
 of the border: a fixed fraction would swallow a whole edge on a long row and
-read as a plain outline instead of a moving highlight.
+read as a plain outline instead of a moving highlight. `cui_beam_draw*`
+accepts a theme token as well as a literal color, and the chip returns CUI's
+canvas result — hover and click included — if the row should react, e.g.
+click-to-copy.
 
 ```c
 cui_beam_style st = cui_beam_style_default();

@@ -182,6 +182,8 @@ void cui_beam_draw_ex(cui_ctx *ui, const cui_beam *b, cui_rect rect,
                       cui_color accent, const cui_beam_style *style) {
     if (!ui || !b) return;
     if (b->alpha <= 0.001f || rect.w < 8.0f || rect.h < 8.0f) return;
+    /* Accepts CUI_COLOR_ACCENT and friends as well as literal colors. */
+    accent = cui_color_of(ui, accent);
 
     cui_beam_style st = style ? *style : cui_beam_style_default();
     float line = st.line_width > 0.0f ? st.line_width : 2.0f;
@@ -251,19 +253,24 @@ void cui_beam_draw(cui_ctx *ui, const cui_beam *b, cui_rect rect, cui_color acce
 
 /* Largest prefix of `value` that fits in `room` points, ellipsised. Binary
  * search: measuring the text at every candidate length, as the naive version
- * does, costs O(n) text shapes per frame on a long URL. */
+ * does, costs O(n) text shapes per frame on a long URL.
+ * The caller has already measured the value and knows it overflows. */
+int cui_beam_utf8_prefix(const char *value, int bytes) {
+    /* value[bytes] is the byte after the cut; a continuation byte there means
+     * the cut splits a codepoint, so back off to its lead byte. */
+    while (bytes > 0 && (((unsigned char)value[bytes]) & 0xC0) == 0x80) bytes--;
+    return bytes;
+}
+
 static void fit_value(cui_ctx *ui, float size, const char *value, float room,
                       char *out, size_t out_size) {
     int len = (int)strlen(value);
     float budget = room - size * 0.75f;      /* the ellipsis */
-    if (cui_measure_text(ui, CUI_FONT_MONO, size, value, -1).width <= room) {
-        snprintf(out, out_size, "%s", value);
-        return;
-    }
-    int lo = 1, hi = len, best = 0;
+    char probe[256];
+    int hi = len < (int)sizeof probe - 1 ? len : (int)sizeof probe - 1;
+    int lo = 1, best = 0;
     while (lo <= hi) {
         int mid = lo + (hi - lo) / 2;
-        char probe[256];
         snprintf(probe, sizeof probe, "%.*s", mid, value);
         if (cui_measure_text(ui, CUI_FONT_MONO, size, probe, -1).width <= budget) {
             best = mid;
@@ -272,7 +279,8 @@ static void fit_value(cui_ctx *ui, float size, const char *value, float room,
             hi = mid - 1;
         }
     }
-    if (best < 1) best = 1;
+    best = cui_beam_utf8_prefix(value, best);
+    if ((size_t)best > out_size - 5) best = (int)out_size - 5;
     snprintf(out, out_size, "%.*s\xE2\x80\xA6", best, value);
 }
 
@@ -280,7 +288,11 @@ static void chip_paint(cui_ctx *ui, cui_rect rect, void *user) {
     cui_beam_chip *chip = (cui_beam_chip *)user;
     if (!chip) return;
     float size = chip->text_size > 0.0f ? chip->text_size : 12.0f;
-    float radius = chip->corner_radius > 0.0f ? chip->corner_radius : rect.h * 0.5f;
+    /* The surface and the comet share one radius: the chip's own if set,
+     * else the style's, else a capsule. */
+    float radius = chip->corner_radius > 0.0f ? chip->corner_radius
+                 : (chip->style && chip->style->corner_radius >= 0.0f
+                    ? chip->style->corner_radius : rect.h * 0.5f);
 
     cui_color fill = chip->fill;
     if (fill.a == 0) fill = cui_color_of(ui, CUI_COLOR_SURFACE_MUTED);
@@ -297,7 +309,7 @@ static void chip_paint(cui_ctx *ui, cui_rect rect, void *user) {
             cui_color accent = chip->accent;
             if (accent.a == 0) accent = cui_color_of(ui, CUI_COLOR_ACCENT);
             cui_beam_style st = chip->style ? *chip->style : cui_beam_style_default();
-            if (st.corner_radius >= 0.0f) st.corner_radius = radius;
+            st.corner_radius = radius;
             cui_beam_draw_ex(ui, chip->beam, rect, accent, &st);
         }
     }
@@ -323,7 +335,10 @@ static void chip_paint(cui_ctx *ui, cui_rect rect, void *user) {
                   cui_color_of(ui, CUI_COLOR_FOREGROUND), value, -1);
 }
 
-void cui_beam_chip_draw(cui_ctx *ui, const char *id, float height, const cui_beam_chip *chip) {
-    if (!ui || !chip) return;
-    cui_canvas(ui, id, CUI_FILL, CUI_PX(height), chip_paint, chip, sizeof *chip);
+cui_canvas_result cui_beam_chip_draw(cui_ctx *ui, const char *id, float height,
+                                     const cui_beam_chip *chip) {
+    cui_canvas_result none;
+    memset(&none, 0, sizeof none);
+    if (!ui || !chip) return none;
+    return cui_canvas(ui, id, CUI_FILL, CUI_PX(height), chip_paint, chip, sizeof *chip);
 }

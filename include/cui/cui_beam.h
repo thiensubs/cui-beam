@@ -96,7 +96,8 @@ CUI_BEAM_API void cui_beam_frame(cui_beam *b, bool active, double now);
 
 /* Draws the comet on the border of `rect`, clipped by the owning canvas.
  * Call from a canvas paint callback — CUI drops draw calls made anywhere
- * else. `accent` is used as given; a head tint and the glow derive from it. */
+ * else. `accent` may be a literal color or a theme token such as
+ * CUI_COLOR_ACCENT; the head tint and the glow derive from it. */
 CUI_BEAM_API void cui_beam_draw(cui_ctx *ui, const cui_beam *b, cui_rect rect,
                                 cui_color accent);
 CUI_BEAM_API void cui_beam_draw_ex(cui_ctx *ui, const cui_beam *b, cui_rect rect,
@@ -105,8 +106,8 @@ CUI_BEAM_API void cui_beam_draw_ex(cui_ctx *ui, const cui_beam *b, cui_rect rect
 /* A rounded row that carries the comet on its own border: "DeepSeek
  * POST /v1/tools/tts", "Base URL https://api.deepseek.com". `label` may be
  * NULL, `value` is drawn in mono and cut with an ellipsis when it does not
- * fit, `beam` may be NULL for a plain row. The row is a canvas, so it is one
- * tab stop and one click target.
+ * fit, `beam` may be NULL for a plain row. The comet and the surface share
+ * one corner radius: the chip's if set, else the style's, else a capsule.
  *
  * The struct is copied into CUI's frame memory at submit, but the strings are
  * not: they must stay valid until cui_end_frame. Use cui_frame_alloc for
@@ -123,9 +124,11 @@ typedef struct cui_beam_chip {
     const cui_beam_style *style;  /* NULL: cui_beam_style_default() */
 } cui_beam_chip;
 
-/* `height` in points; 26 is the designed size. */
-CUI_BEAM_API void cui_beam_chip_draw(cui_ctx *ui, const char *id, float height,
-                                     const cui_beam_chip *chip);
+/* `height` in points; 26 is the designed size. The row is a plain canvas:
+ * not focusable and no keyboard activation of its own. The returned result
+ * carries the rect, hover and click, for callers that want click-to-copy. */
+CUI_BEAM_API cui_canvas_result cui_beam_chip_draw(cui_ctx *ui, const char *id, float height,
+                                                  const cui_beam_chip *chip);
 
 #ifdef __cplusplus
 }

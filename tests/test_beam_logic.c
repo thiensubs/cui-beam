@@ -130,6 +130,34 @@ static void test_geometry(void) {
     }
 }
 
+static void test_utf8(void) {
+    CHECK(cui_beam_utf8_prefix("abcd", 2) == 2);
+    CHECK(cui_beam_utf8_prefix("abcd", 4) == 4);
+    CHECK(cui_beam_utf8_prefix("abcd", 0) == 0);
+
+    /* a + 2-byte ư + b: a cut inside ư backs off to the 'a' */
+    const char *two = "a\xC6\xB0" "b";
+    CHECK(cui_beam_utf8_prefix(two, 2) == 1);
+    CHECK(cui_beam_utf8_prefix(two, 1) == 1);
+    CHECK(cui_beam_utf8_prefix(two, 3) == 3);
+
+    /* x + 4-byte emoji + y */
+    const char *four = "x\xF0\x9F\x99\x82" "y";
+    CHECK(cui_beam_utf8_prefix(four, 2) == 1);
+    CHECK(cui_beam_utf8_prefix(four, 4) == 1);
+    CHECK(cui_beam_utf8_prefix(four, 5) == 5);
+
+    /* invariant over every possible cut of a Vietnamese string: the cut never
+     * lands on a continuation byte, so the prefix is always valid UTF-8 */
+    const char *vi = "ch\xC6\xB0\xE1\xBB\x9D \xC4\x91\xC6\xB0\xE1\xBB\x9Dng d\xE1\xBA\xABn";
+    int len = (int)strlen(vi);
+    for (int i = 0; i <= len; i++) {
+        int p = cui_beam_utf8_prefix(vi, i);
+        CHECK(p >= 0 && p <= i);
+        CHECK(p == 0 || (((unsigned char)vi[p]) & 0xC0) != 0x80);
+    }
+}
+
 static void test_now(void) {
     double a = cui_beam_now();
     double b = cui_beam_now();
@@ -141,6 +169,7 @@ int main(void) {
     test_clock();
     test_reduce_motion();
     test_geometry();
+    test_utf8();
     test_now();
     if (failures) {
         printf("%d checks failed\n", failures);

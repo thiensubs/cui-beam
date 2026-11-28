@@ -24,12 +24,24 @@ Added while extracting:
   (`cui_beam_demo`), logic + render tests, and `tools/gif.sh`, which renders
   the demo gif from source with the software rasteriser.
 
-Fixed by the sanitizer gate, after the extraction looked done:
+Fixed by the audit, after the extraction looked done:
 
+- The ellipsis could cut a UTF-8 codepoint in half (any long Vietnamese or CJK
+  value). There is now `cui_beam_utf8_prefix` and a test over every cut of a
+  Vietnamese string.
+- `cui_beam_draw` did not resolve theme tokens, so the most natural call —
+  passing `CUI_COLOR_ACCENT` — would have painted garbage. Tokens are
+  resolved now; a test asserts a token and the resolved color emit identical
+  vertices.
+- The chip's corner radius silently overrode the style's; one resolved radius
+  is now shared by the surface and the comet.
+- The header claimed the chip was a keyboard focus stop. A plain canvas is
+  not focusable; the doc is corrected and `cui_beam_chip_draw` returns CUI's
+  canvas result so hover and click are reachable.
 - `chip_paint` kept the ellipsised value in a block-scoped buffer while CUI
   reads the text pointer after that block ends — a stack-use-after-scope on
-  any value long enough to need the ellipsis. The buffer is function-scoped
-  now; ASan + UBSan run clean on both suites.
+  any value long enough to need the ellipsis. The buffer is function-scoped;
+  ASan + UBSan run clean on both suites.
 
 Deliberate difference from the app code it came from: the old draw capped the
 corner radius at 24 px. The library's default is a capsule (half the short

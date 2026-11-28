@@ -23,11 +23,14 @@ static int failures;
 typedef struct probe {
     const cui_beam *beam;
     cui_beam_style style;
+    cui_color accent;
+    bool plain;             /* use cui_beam_draw instead of cui_beam_draw_ex */
 } probe;
 
 static void paint(cui_ctx *ui, cui_rect rect, void *user) {
     probe *p = user;
-    cui_beam_draw_ex(ui, p->beam, rect, CUI_RGB(0x4f8cff), &p->style);
+    if (p->plain) cui_beam_draw(ui, p->beam, rect, p->accent);
+    else cui_beam_draw_ex(ui, p->beam, rect, p->accent, &p->style);
 }
 
 typedef struct shot {
@@ -46,7 +49,8 @@ static uint64_t fnv(const void *data, size_t bytes) {
 }
 
 static shot render(cui_ctx *ui, const cui_beam *b, const cui_beam_style *style, float dt) {
-    probe p = { .beam = b, .style = style ? *style : cui_beam_style_default() };
+    probe p = { .beam = b, .style = style ? *style : cui_beam_style_default(),
+                .accent = CUI_RGB(0x4f8cff) };
     cui_begin_frame(ui, dt);
     cui_canvas(ui, "probe", CUI_FILL, CUI_FILL, paint, &p, sizeof p);
     cui_end_frame(ui);
@@ -57,8 +61,19 @@ static shot render(cui_ctx *ui, const cui_beam *b, const cui_beam_style *style, 
     return s;
 }
 
-int main(void) {
-    setenv("CUI_BEAM_REDUCED_MOTION", "0", 1);
+static shot render_plain(cui_ctx *ui, const cui_beam *b, cui_color accent) {
+    probe p = { .beam = b, .style = cui_beam_style_default(), .accent = accent, .plain = true };
+    cui_begin_frame(ui, 0.0f);
+    cui_canvas(ui, "probe", CUI_FILL, CUI_FILL, paint, &p, sizeof p);
+    cui_end_frame(ui);
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    shot s = { 0, dd->vertex_count };
+    if (dd->vertex_count > 0)
+        s.hash = fnv(dd->vertices, (size_t)dd->vertex_count * sizeof(cui_vertex));
+    return s;
+}
+
+int main(void) {    setenv("CUI_BEAM_REDUCED_MOTION", "0", 1);
     cui_sw_renderer *sw = cui_sw_create();
     cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = cui_sw_iface(sw), .theme = CUI_THEME_DARK });
     cui_set_viewport(ui, 480, 80, 1.0f);
@@ -108,6 +123,24 @@ int main(void) {
     memset(long_value, 'x', sizeof long_value - 1);
     long_value[sizeof long_value - 1] = 0;
     chip.value = long_value;
+    cui_begin_frame(ui, 0.0f);
+    cui_beam_chip_draw(ui, "chip", 26, &chip);
+    cui_end_frame(ui);
+    CHECK(cui_get_draw_data(ui)->vertex_count > 0);
+
+    /* a theme token must draw exactly what the resolved color draws */
+    b.phase = 0.25f;
+    b.alpha = 1.0f;
+    shot tok = render_plain(ui, &b, CUI_COLOR_ACCENT);
+    shot lit = render_plain(ui, &b, cui_color_of(ui, CUI_COLOR_ACCENT));
+    CHECK(tok.vertices > 0 && tok.hash == lit.hash);
+
+    /* a long Vietnamese value: the ellipsis must not split a codepoint
+     * (cui_beam_utf8_prefix is unit-tested in the logic suite) */
+    char vi[512] = "https://example.com/";
+    for (int i = 0; i < 12; i++)
+        strcat(vi, "\xC4\x91\xC6\xB0\xE1\xBB\x9Dng-d\xE1\xBA\xABn-");
+    chip.value = vi;
     cui_begin_frame(ui, 0.0f);
     cui_beam_chip_draw(ui, "chip", 26, &chip);
     cui_end_frame(ui);

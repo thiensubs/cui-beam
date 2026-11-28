@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: windows-x86_64, os: windows-2022 }
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The CUI this library links, pinned to the commit dsaudio vendors
+      # (CUI 1.5.0). vendor/CUI is the first path the library's CMake search
+      # looks at, so a plain configure needs no -D.
+      - uses: actions/checkout@v7
+        with:
+          repository: yappologistic/CUI
+          ref: f3ab64d1247631e26c53e884bae4d2e467517b33
+          path: vendor/CUI
+
+      - name: Linux dependencies
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libgl1-mesa-dev libasound2-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release -j2
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Upload test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fail-${{ matrix.name }}
+          path: |
+            build/**/CMakeCache.txt
+            build/**/*.log
+          if-no-files-found: ignore
+
+  # The sanitizer gate caught a stack-use-after-scope in the ellipsis path
+  # after the extraction looked done; it runs here on every push.
+  asan:
+    name: asan-ubsan
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: yappologistic/CUI
+          ref: f3ab64d1247631e26c53e884bae4d2e467517b33
+          path: vendor/CUI
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libgl1-mesa-dev libasound2-dev
+
+      # no recovery: a recoverable UBSan report only prints and the test
+      # still passes, so the gate would not catch anything
+      - name: Configure (ASan + UBSan)
+        run: cmake -S . -B build-asan -DCUI_BEAM_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build build-asan -j2
+
+      - name: Test
+        run: ctest --test-dir build-asan --output-on-failure

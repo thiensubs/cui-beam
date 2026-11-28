@@ -1,0 +1,41 @@
+name: ci-macos
+
+# macOS is its own workflow, like dsaudio's: the runners are capacity-starved
+# and a queued leg should not block the Linux and Windows pipeline.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x86_64, os: macos-13 }
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: yappologistic/CUI
+          ref: f3ab64d1247631e26c53e884bae4d2e467517b33
+          path: vendor/CUI
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release -j2
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -C Release
