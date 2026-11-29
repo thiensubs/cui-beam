@@ -1,16 +1,15 @@
-# cui-beam — an animated "this endpoint is working" border for CUI
+# cui-beam — a little light that says "this is working"
 
 ![one lap of the demo scene](docs/beam.gif)
 
-**The main point:** an activity indicator any CUI app can link in one call.
-Not an app, not a theme, not a renderer — a small library that puts a moving
-comet on the border of the row or card that is doing the work, and fades out
-when the result lands. The only dependency is CUI itself.
+A little light runs round the edge of a row or a card while that thing is
+working. It is not an app, not a theme, not a painter. It is one call, and the
+only thing it needs is CUI itself.
 
-A moving highlight that traces the border of a row or a card: a bright head, a
-fading tail, a soft glow. It is the cheapest honest way to say **this endpoint
-is working right now** — a request in flight, a server answering, a job
-running. Idle, it fades out and the row looks like any other row.
+A bright head, a fading tail, a soft glow. Idle, it fades out and the row looks
+like any other row. It is the cheapest honest way to say **this endpoint is
+working right now**. A request is in flight. A server is answering. A job is
+running.
 
 ```c
 cui_beam job;                       // in your app state, not on the stack
@@ -25,62 +24,94 @@ cui_beam_chip chip = {
 cui_beam_chip_draw(ui, "endpoint", 26, &chip);
 ```
 
-That is the whole integration. The chip is a rounded row with a muted surface,
-a hairline, a label, a mono value, and the comet on its own border.
+That is the whole integration. The chip is a rounded row with a label, a mono
+value, and the comet on its own border.
 
-## Why it is a library and not three lines of `cui_draw_line`
+## Why a library and not three lines
 
-- **The border is measured by distance, not by angle.** Walking the border by
-  angle around the centre gives a comet whose ends fan out and whose corners
-  look wrong. Walking it by arc length keeps the ends perpendicular to the
-  edge and the corners round. Four straight runs joined by quarter arcs, one
-  function, easy to get wrong.
-- **CUI has no blur.** The glow is three wide, faint polylines under one crisp
-  one, with a bell-shaped alpha along the tail. Same read, no second renderer.
-- **CUI has no z-order, and draw calls only land from a canvas paint
-  callback.** A beam drawn "next to" your widgets is silently dropped. The
-  chip *is* a canvas, which is why it works anywhere a widget works.
-- **CUI has no free-running animation.** While the comet moves the library
-  calls `cui_request_wakeup(ui, 1/60)`, so an event-driven app animates
-  without scheduling frames itself.
+- **The edge is measured by distance, not by angle.** Walking by angle around the
+  middle makes the ends fan out. Walking along the edge keeps them straight, and
+  the corners round. Four straight runs and four round corners, one function.
+- **CUI has no blur.** The glow is three wide, faint lines under one crisp one.
+  Same read, no second renderer.
+- **CUI has no z-order.** A beam drawn "next to" your widgets is silently
+  dropped. The chip *is* a canvas, so it works anywhere a widget works.
+- **CUI has no free-running clock.** While the comet moves the library asks for
+  the next frame, so an event-driven app animates by itself.
 
 ## API
 
-`cui_beam` is the ticking state: phase, alpha, active flag. `cui_beam_frame`
-advances it, capping the step at 0.1 s so a stalled run loop does not make the
-comet leap. `cui_beam_draw` / `cui_beam_draw_ex` paint it on any rect you own
-inside a paint callback. `cui_beam_chip` is the ready-made row.
+`cui_beam` is the ticking state: phase, alpha, active. `cui_beam_frame` moves
+it. The step is capped at 0.1 s, so a stuck run loop never makes the comet leap.
+`cui_beam_draw` / `cui_beam_draw_ex` paint it on any rect you own, inside a
+paint callback. `cui_beam_chip` is the ready-made row.
 
-`cui_beam_style` controls stroke width, corner radius, comet length and glow.
-The comet length is a target **in points** (default 320), clamped to 18–50 %
-of the border: a fixed fraction would swallow a whole edge on a long row and
-read as a plain outline instead of a moving highlight. `cui_beam_draw*`
-accepts a theme token as well as a literal color, and the chip returns CUI's
-canvas result — hover and click included — if the row should react, e.g.
-click-to-copy.
+## What you can set
+
+Every knob lives on one of three structs. Zero usually means "default", so you
+set only what you want; `cui_beam_style_default()` is the safe starting point
+for the look.
+
+### `cui_beam` — the running state (one per beam)
+
+| Field | Default | What it does |
+|---|---|---|
+| `active` | `false` | set it every frame: is the job running? |
+| `lap_seconds` | `0` → 2.4 s | one lap per 2.4 s; `0` picks that, `1.2` doubles the speed |
+| `phase` | 0.25 after `init` | read-only: where the comet's head is, 0..1 |
+| `alpha` | — | read-only: the fade in/out, 0..1 |
+
+### `cui_beam_style` — the look
+
+| Field | Default | What it does |
+|---|---|---|
+| `line_width` | `2` | the crisp stroke, in points |
+| `corner_radius` | `-1` (capsule) | `<0` capsule; `>=0` that radius, clamped to half the short side; `0` = square |
+| `comet_points` | `320` | comet length in points — a long border keeps a comet, not a whole edge |
+| `comet_min` | `0.18` | comet length floor, as a fraction of the lap |
+| `comet_max` | `0.5` | comet length ceiling, as a fraction of the lap |
+| `glow_passes` | `3` | 0..3 faint passes under the crisp line; widths fall 3.0, 1.7, 1.0 × the line |
+| `glow_scale` | `3` | the widest glow, in line widths |
+
+### `cui_beam_chip` — the ready-made row
+
+| Field | Default | What it does |
+|---|---|---|
+| `label` | `NULL` | the left text; `NULL` hides it |
+| `value` | — | the mono value, cut with an ellipsis when it does not fit |
+| `beam` | `NULL` | the comet to show; `NULL` = a plain row |
+| `accent` | alpha 0 | the comet colour; alpha 0 = the theme accent |
+| `fill` | alpha 0 | the row surface; alpha 0 = the theme muted surface |
+| `border` | alpha 0 | the hairline; alpha 0 = the theme subtle border |
+| `text_size` | `0` → 12 | the text size, in points |
+| `corner_radius` | `<=0` → capsule | `>0` that radius |
+| `style` | `NULL` | the look; `NULL` = `cui_beam_style_default()` |
+
+### Quick looks
 
 ```c
 cui_beam_style st = cui_beam_style_default();
-st.corner_radius = 18.0f;      // <0 means capsule
-beam.lap_seconds = 1.2;        // on the beam, not the style; 0 = 2.4 s per lap
-cui_beam_draw_ex(ui, &beam, rect, cui_color_of(ui, CUI_COLOR_ACCENT), &st);
+
+st.glow_passes   = 2;    st.glow_scale = 5.0f;  // a wide, soft glow
+st.line_width    = 4.0f;                        // a fat comet
+st.corner_radius = 0.0f;                        // square corners
+beam.lap_seconds = 0.8;                         // a faster lap
 ```
 
-Two rules that cost real time, both enforced by CUI rather than by this
-library:
+### Env and build switches
 
-1. The chip's struct is copied into frame memory at submit, but **its strings
-   are not**. Anything built per frame must come from `cui_frame_alloc` /
-   `cui_frame_strdup`; a stack buffer paints garbage.
-2. `cui_beam_draw*` outside a canvas paint callback draws nothing. Use the
-   chip, or your own canvas.
+- `CUI_BEAM_REDUCED_MOTION=1` — force the still frame (Linux has no system query
+  here); `=0` overrides the system answer on every platform.
+- CMake options: `CUI_BEAM_BUILD_EXAMPLES`, `CUI_BEAM_BUILD_TOOLS`,
+  `CUI_BEAM_BUILD_TESTS`, `CUI_BEAM_SANITIZE`.
+- `tools/gif.sh` overrides: `FRAMES`, `FPS`, `WIDTH`, `HEIGHT`.
 
 ## Reduce Motion
 
-macOS Accessibility's Reduce Motion and Windows' animation settings are
-honoured; the comet parks as a still frame at 15 % of a lap instead of moving.
-`CUI_BEAM_REDUCED_MOTION=1` forces it, `=0` overrides it, on every platform —
-Linux has no system query here, so use the variable.
+macOS and Windows say "no movement", and the comet parks as a still frame at
+15 % of a lap instead of moving. `CUI_BEAM_REDUCED_MOTION=1` forces it, `=0`
+overrides it, on every platform. Linux has no system answer here, so use the
+variable.
 
 ## Build
 
@@ -105,17 +136,16 @@ target_link_libraries(your_app PRIVATE cui::beam)
 ```
 
 or install it and `find_package(cui_beam CONFIG REQUIRED)`, which gives
-`cui_beam::cui_beam`. Options: `CUI_BEAM_BUILD_EXAMPLES`,
-`CUI_BEAM_BUILD_TOOLS`, `CUI_BEAM_BUILD_TESTS`, `CUI_BEAM_SANITIZE`.
+`cui_beam::cui_beam`.
 
 - `cui_beam_demo` — a window with a running chip, an idle chip, a value too
   long to fit, and a bare comet around a card. Space toggles the jobs.
 - `cui_beam_render out.png [phase] [width] [height]` — the demo scene,
   headless, to a PNG. Same arguments, same file: handy for diffing two builds.
 - `tools/gif.sh` — renders one lap (48 frames at 20 fps) with that same
-  headless renderer and assembles `docs/beam.gif` with ffmpeg. The gif above
-  is generated from source, not captured from a screen, so it is reproducible
-  and safe to re-render after any change. `FRAMES`, `FPS`, `WIDTH`, `HEIGHT`
+  headless renderer and assembles `docs/beam.gif` with ffmpeg. The gif above is
+  generated from source, not captured from a screen, so it is reproducible and
+  safe to re-render after any change. `FRAMES`, `FPS`, `WIDTH`, `HEIGHT`
   override the defaults.
 
 ## Tests
